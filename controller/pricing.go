@@ -36,17 +36,40 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 }
 
 func GetPricing(c *gin.Context) {
+	writePricingCatalog(c, false)
+}
+
+func GetSitePricing(c *gin.Context) {
+	writePricingCatalog(c, true)
+}
+
+func writePricingCatalog(c *gin.Context, sitewide bool) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-	usableGroup := service.GetUserUsableGroups(userGroup)
-	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	groupContext := userGroup
+	if sitewide {
+		groupContext = ""
+	}
+	usableGroup := service.GetUserUsableGroups(groupContext)
+	pricing := model.GetPricing()
+	if sitewide {
+		for _, item := range pricing {
+			for _, group := range item.EnableGroup {
+				if _, exists := usableGroup[group]; group != "all" && !exists {
+					usableGroup[group] = group
+				}
+			}
+		}
+	} else {
+		pricing = filterPricingByUsableGroups(pricing, usableGroup)
+	}
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
 			delete(groupRatio, group)
 			continue
 		}
-		if userGroup != "" {
-			if ratio, ok := ratio_setting.GetGroupGroupRatio(userGroup, group); ok {
+		if groupContext != "" {
+			if ratio, ok := ratio_setting.GetGroupGroupRatio(groupContext, group); ok {
 				groupRatio[group] = ratio
 			}
 		}

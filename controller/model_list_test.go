@@ -225,6 +225,10 @@ func TestModelSquareGroupVisibility(t *testing.T) {
 			member := pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "internal"))
 			assert.ElementsMatch(t, []string{"default", "internal"}, member["shared"].EnableGroup)
 			assert.Equal(t, []string{"internal"}, member["private-only"].EnableGroup)
+			site := pricingByModelName(modelSquareData[[]model.Pricing](t, GetSitePricing, "/api/pricing/site", "default"))
+			assert.Equal(t, []string{"internal"}, site["private-only"].EnableGroup)
+			assert.ElementsMatch(t, []string{"default", "internal"}, site["shared"].EnableGroup)
+			assert.NotContains(t, pricingByModelName(modelSquareData[[]model.Pricing](t, GetPricing, "/api/pricing", "")), "private-only")
 
 			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
 			ts := time.Now().Add(-time.Hour).Unix()

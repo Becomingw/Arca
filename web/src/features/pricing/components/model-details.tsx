@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { StaticDataTable } from '@/components/data-table'
 import { sideDrawerContentClassName } from '@/components/drawer-layout'
+import { ErrorState } from '@/components/error-state'
 import { GroupBadge } from '@/components/group-badge'
 import { PublicLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
@@ -1720,7 +1721,9 @@ export function ModelDetails() {
     endpointMap,
     autoGroups,
     isLoading,
-  } = usePricingData()
+    isLoadingError,
+    refetch,
+  } = usePricingData(true, 'model-square')
 
   const tokenUnit: TokenUnit =
     search.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
@@ -1755,6 +1758,14 @@ export function ModelDetails() {
             ))}
           </div>
         </div>
+      </PublicLayout>
+    )
+  }
+
+  if (isLoadingError) {
+    return (
+      <PublicLayout>
+        <ErrorState title={t('Failed to load models')} onRetry={refetch} />
       </PublicLayout>
     )
   }

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { PublicLayout } from '@/components/layout'
 import { ProductBackdrop } from '@/components/layout/components/product-backdrop'
 import { PageTransition } from '@/components/page-transition'
@@ -44,6 +45,7 @@ export function Pricing() {
   )
 
   const {
+    scope,
     models,
     vendors,
     groupRatio,
@@ -51,7 +53,9 @@ export function Pricing() {
     endpointMap,
     autoGroups,
     isLoading,
-  } = usePricingData()
+    isLoadingError,
+    refetch,
+  } = usePricingData(true, 'model-square')
 
   const {
     searchInput,
@@ -140,11 +144,15 @@ export function Pricing() {
     )
   }
 
-  if (isLoading) {
+  if (isLoading || isLoadingError) {
     return (
       <PublicLayout showMainContainer={false}>
         <div className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
-          <LoadingSkeleton viewMode={viewMode} />
+          {isLoading ? (
+            <LoadingSkeleton viewMode={viewMode} />
+          ) : (
+            <ErrorState title={t('Failed to load models')} onRetry={refetch} />
+          )}
         </div>
       </PublicLayout>
     )
@@ -160,9 +168,11 @@ export function Pricing() {
               {t('Model Square')}
             </h1>
             <p className='text-muted-foreground/80 mt-3 text-sm sm:mt-4 sm:text-base'>
-              {t('This site currently has {{count}} models enabled', {
-                count: models?.length || 0,
-              })}
+              {scope === 'site'
+                ? t('This site currently has {{count}} models enabled', {
+                    count: models.length,
+                  })
+                : t('Current models: {{count}}', { count: models.length })}
             </p>
             <p className='text-muted-foreground/60 mx-auto mt-2 max-w-2xl text-xs leading-relaxed sm:text-sm'>
               {t(

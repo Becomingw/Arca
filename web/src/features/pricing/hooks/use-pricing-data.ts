@@ -20,16 +20,29 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import { useStatus } from '@/hooks/use-status'
+import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getPricing } from '../api'
 
-export function usePricingData(enabled = true) {
+export function usePricingData(
+  enabled = true,
+  audience: 'viewer' | 'model-square' = 'viewer'
+) {
   const { status } = useStatus()
+  const isModelSquare = audience === 'model-square'
+  const user = useAuthStore((state) => (isModelSquare ? state.auth.user : null))
+  const scope = user?.role === ROLE.SUPER_ADMIN ? 'site' : 'viewer'
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['pricing'],
-    queryFn: async () => requireServerSuccess(await getPricing()),
+  const { data, isLoading, isLoadingError, error, refetch } = useQuery({
+    queryKey: isModelSquare
+      ? ['pricing', 'model-square', scope, user?.id, user?.group, user?.role]
+      : ['pricing'],
+    queryFn: async (context) =>
+      requireServerSuccess(
+        await getPricing(scope, isModelSquare ? context.signal : undefined)
+      ),
     staleTime: 5 * 60 * 1000,
     enabled,
   })
@@ -61,6 +74,7 @@ export function usePricingData(enabled = true) {
   }, [data])
 
   return {
+    scope,
     models,
     vendors: data?.vendors ?? [],
     groupRatio: data?.group_ratio ?? {},
@@ -68,6 +82,7 @@ export function usePricingData(enabled = true) {
     endpointMap: data?.supported_endpoint ?? {},
     autoGroups: data?.auto_groups ?? [],
     isLoading,
+    isLoadingError,
     error,
     refetch,
     priceRate: 1,
