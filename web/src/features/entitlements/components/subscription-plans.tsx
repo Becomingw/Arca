@@ -223,7 +223,7 @@ export function SubscriptionPlans({
               <AllocationFields
                 value={plan.allocation}
                 onChange={(allocation) => updatePlan({ ...plan, allocation })}
-                families={Object.keys(draft.model_families ?? {})}
+                families={draft.model_families}
                 aliases={aliases}
               />
             </FieldGroup>

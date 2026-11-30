@@ -40,7 +40,13 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
-import type { Allocation, ModelAccess, PolicyMode, SubPool } from '../api'
+import type {
+  Allocation,
+  ModelAccess,
+  ModelFamily,
+  PolicyMode,
+  SubPool,
+} from '../api'
 import { blankAllocation, userIdPattern } from '../policy'
 
 const policyIdPattern = /^[A-Za-z0-9_-]{1,64}$/
@@ -228,6 +234,7 @@ export function PolicyMapEditor<T>({
   mayRemove = () => true,
   options,
   allowCustomKey = false,
+  displayName = (key) => key,
 }: {
   label: string
   idLabel: string
@@ -238,6 +245,7 @@ export function PolicyMapEditor<T>({
   validKey?: (key: string) => boolean
   mayRemove?: (key: string) => boolean
   options?: string[]
+  displayName?: (key: string) => string
   allowCustomKey?: boolean
 }) {
   const { t } = useTranslation()
@@ -261,7 +269,10 @@ export function PolicyMapEditor<T>({
               id={id}
               options={options
                 .filter((option) => !Object.hasOwn(values ?? {}, option))
-                .map((option) => ({ value: option, label: option }))}
+                .map((option) => ({
+                  value: option,
+                  label: displayName(option),
+                }))}
               allowCustomValue={allowCustomKey}
               value={idInput}
               onValueChange={(next) => setIdInput(next ?? '')}
@@ -292,13 +303,13 @@ export function PolicyMapEditor<T>({
       {items.map(([itemKey, value]) => (
         <Card key={itemKey}>
           <CardHeader className='flex flex-row items-center justify-between gap-2'>
-            <CardTitle className='break-all'>{itemKey}</CardTitle>
+            <CardTitle className='break-all'>{displayName(itemKey)}</CardTitle>
             <Button
               type='button'
               size='icon'
               variant='ghost'
               disabled={!mayRemove(itemKey)}
-              aria-label={t('Remove {{name}}', { name: itemKey })}
+              aria-label={t('Remove {{name}}', { name: displayName(itemKey) })}
               onClick={() => onChange(omitPolicyKey(values, itemKey))}
             >
               <Trash2 />
@@ -368,7 +379,7 @@ export function AllocationFields({
 }: {
   value: Allocation
   onChange: (value: Allocation) => void
-  families: string[]
+  families: Record<string, ModelFamily> | null
   aliases?: string[]
 }) {
   const { t } = useTranslation()
@@ -427,12 +438,13 @@ export function AllocationFields({
           </PolicyMapEditor>
           <PolicyMapEditor
             label={t('Add model family budget')}
-            idLabel={t('Model family ID')}
+            idLabel={t('Model family')}
             values={value.families}
             create={() => ({})}
             onChange={(next) => onChange({ ...value, families: next })}
-            validKey={(key) => families.includes(key)}
-            options={families}
+            validKey={(key) => Object.hasOwn(families ?? {}, key)}
+            options={Object.keys(families ?? {})}
+            displayName={(key) => families?.[key]?.name || t('Unknown')}
           >
             {(pool, update) => <BudgetPeriods value={pool} onChange={update} />}
           </PolicyMapEditor>

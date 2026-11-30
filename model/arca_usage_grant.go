@@ -193,7 +193,7 @@ func ListArcaUsageGrants(ctx context.Context, userID int, now time.Time) ([]Arca
 	return result, nil
 }
 
-func allocateArcaGrantShortfall(tx *gorm.DB, reservation ArcaBudgetReservation, shortfall int64, publicAlias string, allowPartial bool) ([]ArcaBudgetGrantUse, error) {
+func allocateArcaGrantShortfall(tx *gorm.DB, reservation ArcaBudgetReservation, shortfall int64, publicAlias string) ([]ArcaBudgetGrantUse, error) {
 	if shortfall == 0 {
 		return nil, nil
 	}
@@ -246,8 +246,5 @@ func allocateArcaGrantShortfall(tx *gorm.DB, reservation ArcaBudgetReservation, 
 			return uses, nil
 		}
 	}
-	if allowPartial {
-		return uses, nil
-	}
-	return nil, ErrArcaBudgetExceeded
+	return uses, nil
 }

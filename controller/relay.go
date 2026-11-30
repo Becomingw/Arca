@@ -789,6 +789,10 @@ func executeTaskSubmissionWith(
 			common.SysError(common.LogText("reserve adjusted task billing error: %s", reserveErr.Error()))
 			if !c.Writer.Written() {
 				taskErr = service.TaskErrorWrapperLocal(errors.New("insufficient quota for adjusted task cost"), string(types.ErrorCodeInsufficientUserQuota), http.StatusForbidden)
+				var apiErr *types.NewAPIError
+				if errors.As(reserveErr, &apiErr) {
+					taskErr = service.TaskErrorWrapperLocal(apiErr.Err, string(apiErr.GetErrorCode()), apiErr.StatusCode)
+				}
 				diagnostics.failed("reserve", "insufficient_quota", taskErr, false)
 				return nil, taskErr
 			}
@@ -997,7 +1001,7 @@ func respondTaskSubmissionError(c *gin.Context, taskErr *taskdto.TaskError) {
 
 // respondTaskError 统一输出 Task 错误响应（含 429 限流提示改写）
 func respondTaskError(c *gin.Context, taskErr *taskdto.TaskError) {
-	if taskErr.StatusCode == http.StatusTooManyRequests {
+	if taskErr.StatusCode == http.StatusTooManyRequests && taskErr.Code != string(types.ErrorCodeArcaBudgetWindowExceeded) {
 		taskErr.Message = i18n.T(c, i18n.MsgRelayGroupUpstreamSaturated)
 	}
 	c.JSON(taskErr.StatusCode, taskErr)
@@ -1021,6 +1025,8 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 	switch {
 	case taskErr == nil:
 		stop.Reason = "request_completed"
+	case taskErr.Code == string(types.ErrorCodeArcaBudgetWindowExceeded):
+		stop.Reason = "local_rejection"
 	case taskErr.NoRetry:
 		stop.Reason = "task_accepted"
 	case requestplugin.Stopped(taskErr):

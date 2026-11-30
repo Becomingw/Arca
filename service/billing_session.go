@@ -195,7 +195,7 @@ func (s *BillingSession) reserve(targetQuota int, requireAvailableQuota bool) er
 	if s.settled || s.refunded {
 		return nil
 	}
-	if err := s.arcaBudget.reserve(targetQuota); err != nil {
+	if err := s.arcaBudget.reserve(targetQuota, s.lang); err != nil {
 		return err
 	}
 	if s.trusted && !requireAvailableQuota || targetQuota <= s.preConsumedQuota {

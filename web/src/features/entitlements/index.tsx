@@ -89,7 +89,6 @@ function EntitlementEditor({
   const [reloading, setReloading] = useState(false)
   const outdated = conflict || current.version !== version
   const dirty = draft !== baseline
-  const familyIds = Object.keys(draft.model_families ?? {})
   const organizationIds = Object.keys(draft.organizations ?? {})
   const validPreview =
     isPositiveId(previewUser) && (previewKey === '' || isPositiveId(previewKey))
@@ -330,7 +329,7 @@ function EntitlementEditor({
                     <AllocationFields
                       value={draft.default}
                       onChange={(value) => setPolicy('default', value)}
-                      families={familyIds}
+                      families={draft.model_families}
                       aliases={aliases}
                     />
                     <Button
@@ -376,7 +375,7 @@ function EntitlementEditor({
                     <AllocationFields
                       value={allocation}
                       onChange={update}
-                      families={familyIds}
+                      families={draft.model_families}
                       aliases={aliases}
                     />
                   )}
@@ -400,7 +399,7 @@ function EntitlementEditor({
                     <AllocationFields
                       value={allocation}
                       onChange={update}
-                      families={familyIds}
+                      families={draft.model_families}
                       aliases={aliases}
                     />
                   )}

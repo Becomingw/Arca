@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
@@ -68,8 +70,7 @@ func CheckArcaRelayEntitlement(c *gin.Context, alias string) *types.NewAPIError 
 		return arcaBudgetAPIError(err)
 	}
 	if !entitlement.effective.ModelAccess.Allows(alias) {
-		return types.NewErrorWithStatusCode(errors.New("model denied by organization policy"), types.ErrorCodeAccessDenied,
-			http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		return arcaModelAccessError(c, alias, entitlement.effective.ModelAccess)
 	}
 	path := c.Request.URL.Path
 	// These legacy transports settle through wallet-specific paths. Require
@@ -79,6 +80,15 @@ func CheckArcaRelayEntitlement(c *gin.Context, alias string) *types.NewAPIError 
 			types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 	}
 	return nil
+}
+
+func arcaModelAccessError(c *gin.Context, alias string, access model.ArcaModelAccess) *types.NewAPIError {
+	key := "arca.access.model_denied"
+	if access.Mode == "deny_all" {
+		key = "arca.access.all_denied"
+	}
+	return types.NewErrorWithStatusCode(errors.New(i18n.T(c, key, map[string]any{"Model": alias})), types.ErrorCodeAccessDenied,
+		http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 }
 
 // ArcaBudgetAlias resolves the ledger alias for a public relay model name.
@@ -106,8 +116,7 @@ func reserveArcaRequestBudget(c *gin.Context, info *relaycommon.RelayInfo, quota
 		return nil, arcaBudgetAPIError(err)
 	}
 	if !entitlement.effective.ModelAccess.Allows(info.OriginModelName) {
-		return nil, types.NewErrorWithStatusCode(errors.New("model denied by organization policy"), types.ErrorCodeAccessDenied,
-			http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		return nil, arcaModelAccessError(c, info.OriginModelName, entitlement.effective.ModelAccess)
 	}
 	budget := &arcaRequestBudget{
 		tracked: true, userID: info.UserId, requestID: info.RequestId,
@@ -135,12 +144,12 @@ func reserveArcaRequestBudget(c *gin.Context, info *relaycommon.RelayInfo, quota
 		ctx = c.Request.Context()
 	}
 	if err := model.ReserveArcaManagedBudget(ctx, budget.userID, budget.requestID, budget.alias, quota, windows, now, info.ArcaFreeBudget, budget.authorization); err != nil {
-		return nil, arcaBudgetAPIError(err)
+		return nil, budget.admissionError(err, i18n.StatedLang(c))
 	}
 	return budget, nil
 }
 
-func (b *arcaRequestBudget) reserve(quota int) error {
+func (b *arcaRequestBudget) reserve(quota int, lang string) error {
 	if b == nil || !b.tracked {
 		return nil
 	}
@@ -150,7 +159,7 @@ func (b *arcaRequestBudget) reserve(quota int) error {
 		return arcaBudgetAPIError(err)
 	}
 	if err := model.ReserveArcaManagedBudget(context.Background(), b.userID, b.requestID, b.alias, quota, windows, now, true, b.authorization); err != nil {
-		return arcaBudgetAPIError(err)
+		return b.admissionError(err, lang)
 	}
 	return nil
 }
@@ -194,7 +203,7 @@ func ReserveArcaSelectedGroup(c *gin.Context, info *relaycommon.RelayInfo, quota
 		return PreConsumeBilling(c, quota, info)
 	}
 	if session, ok := info.Billing.(*BillingSession); ok {
-		if err := session.arcaBudget.reserve(quota); err != nil {
+		if err := session.arcaBudget.reserve(quota, session.lang); err != nil {
 			var apiErr *types.NewAPIError
 			if errors.As(err, &apiErr) {
 				return apiErr
@@ -234,11 +243,31 @@ func finishArcaTaskBudget(task *model.Task, actualQuota *int) {
 	}
 }
 
+func (b *arcaRequestBudget) admissionError(err error, lang string) *types.NewAPIError {
+	var denial *model.ArcaBudgetDenial
+	if !errors.As(err, &denial) {
+		return arcaBudgetAPIError(err)
+	}
+	dollars := func(micros int64) string { return fmt.Sprintf("$%d.%06d", micros/1000000, micros%1000000) }
+	args := map[string]any{"Model": b.authorization.PublicAlias, "Required": dollars(denial.RequiredMicros), "Grant": dollars(denial.GrantAvailableMicros)}
+	status, code, key := http.StatusPaymentRequired, types.ErrorCodeInsufficientUserQuota, "arca.budget.unfunded"
+	if w := denial.Window; w != nil {
+		status, code, key = http.StatusTooManyRequests, types.ErrorCodeArcaBudgetWindowExceeded, "arca.budget.window"
+		name := w.Name
+		if w.Scope == "family" {
+			if family := b.entitlement.policy.ModelFamilies[name]; family.Name != "" {
+				name = family.Name
+			}
+		}
+		args["Scope"] = i18n.Translate(lang, "arca.budget.scope."+w.Scope, map[string]any{"Name": name})
+		args["Period"] = i18n.Translate(lang, "arca.budget.period."+w.Period)
+		args["Limit"], args["Remaining"] = dollars(w.LimitMicros), dollars(w.RemainingMicros)
+	}
+	return types.NewErrorWithStatusCode(errors.New(i18n.Translate(lang, key, args)), code, status, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+}
+
 func arcaBudgetAPIError(err error) *types.NewAPIError {
 	switch {
-	case errors.Is(err, model.ErrArcaBudgetExceeded):
-		return types.NewErrorWithStatusCode(err, types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-			types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 	case errors.Is(err, model.ErrArcaEntitlementConflict):
 		return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusConflict, types.ErrOptionWithSkipRetry())
 	default:

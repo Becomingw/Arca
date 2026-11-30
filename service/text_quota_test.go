@@ -1729,7 +1729,8 @@ func TestArcaOrganizationFundingUsesBudgetWithoutChargingWallet(t *testing.T) {
 	token := model.Token{UserId: user.Id, Name: "arca-budget", Key: "arca-organization-test-key", RemainQuota: 100, Status: common.TokenStatusEnabled}
 	require.NoError(t, db.Create(&token).Error)
 	policy := model.ArcaEntitlementPolicy{
-		Default: &model.ArcaAllocation{InternalFunding: true, FiveHour: new(0.000010)},
+		Default:       &model.ArcaAllocation{InternalFunding: true, Families: map[string]model.ArcaSubPool{"f-gpt": {FiveHour: new(0.000010)}}},
+		ModelFamilies: map[string]model.ArcaModelFamily{"f-gpt": {Name: "研究 GPT", Models: []string{"team-model"}}},
 		UserModelAccess: map[string]model.ArcaModelAccess{
 			fmt.Sprint(user.Id): {Mode: "specific", Models: []string{"team-model"}},
 		},
@@ -1764,7 +1765,11 @@ func TestArcaOrganizationFundingUsesBudgetWithoutChargingWallet(t *testing.T) {
 	c2, second := newRequest("arca-budget-request-two", "team-model")
 	err2 := PreConsumeBilling(c2, 3, second)
 	require.NotNil(t, err2)
-	require.Equal(t, types.ErrorCodeInsufficientUserQuota, err2.GetErrorCode())
+	require.Equal(t, 429, err2.StatusCode)
+	require.EqualValues(t, "arca_budget_window_exceeded", err2.GetErrorCode())
+	require.Contains(t, err2.Error(), "$0.000006")
+	require.Contains(t, err2.Error(), "研究 GPT")
+	require.NotContains(t, err2.Error(), "f-gpt")
 	require.NoError(t, SettleBilling(c, first, 2))
 
 	c3, forbidden := newRequest("arca-budget-request-three", "a-model-outside-the-policy")
@@ -1793,7 +1798,10 @@ func TestArcaOrganizationFundingUsesBudgetWithoutChargingWallet(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Model(&user).UpdateColumn("quota", 123).Error)
 	missingPlanContext, missingPlan := newRequest("no-plan", "team-model")
-	require.Equal(t, types.ErrorCodeInsufficientUserQuota, PreConsumeBilling(missingPlanContext, 1, missingPlan).GetErrorCode())
+	missingErr := PreConsumeBilling(missingPlanContext, 1, missingPlan)
+	require.NotNil(t, missingErr)
+	require.Equal(t, 402, missingErr.StatusCode)
+	require.Equal(t, types.ErrorCodeInsufficientUserQuota, missingErr.GetErrorCode())
 
 	code := model.Redemption{Key: "1d41869391034f38a07e404a6e171fd0", Name: "Temporary usage", Quota: 4, Grant: &model.ArcaUsageGrantSpec{Models: []string{"team-model"}}}
 	require.NoError(t, db.Create(&code).Error)

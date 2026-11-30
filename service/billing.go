@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -57,7 +58,7 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 	var session *BillingSession
 	var apiErr *types.NewAPIError
 	if budget != nil {
-		session = &BillingSession{relayInfo: relayInfo, funding: organizationFunding{}}
+		session = &BillingSession{relayInfo: relayInfo, funding: organizationFunding{}, lang: i18n.StatedLang(c)}
 		apiErr = session.preConsume(c, preConsumedQuota)
 	} else {
 		session, apiErr = NewBillingSession(c, relayInfo, preConsumedQuota)

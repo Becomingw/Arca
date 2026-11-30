@@ -54,6 +54,16 @@ type ArcaBudgetUsage struct {
 	RemainingMicros int64 `json:"remaining_micros"`
 }
 
+// ArcaBudgetDenial records the capacity available inside the admission transaction.
+type ArcaBudgetDenial struct {
+	Window               *ArcaBudgetUsage
+	RequiredMicros       int64
+	GrantAvailableMicros int64
+}
+
+func (e *ArcaBudgetDenial) Error() string { return ErrArcaBudgetExceeded.Error() }
+func (e *ArcaBudgetDenial) Unwrap() error { return ErrArcaBudgetExceeded }
+
 func arcaBudgetModelIdentity(alias string) string {
 	sum := sha256.Sum256([]byte(alias))
 	return hex.EncodeToString(sum[:])
@@ -147,19 +157,24 @@ func reserveArcaBudget(ctx context.Context, userID int, requestID, alias string,
 			}
 			windows = reservation.BaseWindows
 		}
-		baseCost, err := arcaAvailableBaseCost(tx, reservation, windows, cost, unix)
+		baseCost, limiting, err := arcaAvailableBaseCost(tx, reservation, windows, cost, unix)
 		if err != nil {
 			return err
 		}
 		shortfall := cost - baseCost
 		var uses []ArcaBudgetGrantUse
 		if managed != nil {
-			uses, err = allocateArcaGrantShortfall(tx, reservation, shortfall, managed.PublicAlias, false)
+			uses, err = allocateArcaGrantShortfall(tx, reservation, shortfall, managed.PublicAlias)
 			if err != nil {
 				return err
 			}
-		} else if shortfall != 0 {
-			return ErrArcaBudgetExceeded
+		}
+		var grantAvailable int64
+		for _, use := range uses {
+			grantAvailable += use.Micros
+		}
+		if grantAvailable < shortfall {
+			return &ArcaBudgetDenial{Window: limiting, RequiredMicros: cost, GrantAvailableMicros: grantAvailable}
 		}
 		previousGrant := reservation.GrantMicros
 		reservation.CostMicros, reservation.GrantMicros = cost, shortfall
@@ -184,18 +199,22 @@ func reserveArcaBudget(ctx context.Context, userID int, requestID, alias string,
 	})
 }
 
-func arcaAvailableBaseCost(db *gorm.DB, reservation ArcaBudgetReservation, windows []ArcaBudgetWindow, cost, now int64) (int64, error) {
+func arcaAvailableBaseCost(db *gorm.DB, reservation ArcaBudgetReservation, windows []ArcaBudgetWindow, cost, now int64) (int64, *ArcaBudgetUsage, error) {
 	if len(windows) == 0 && reservation.BaseLimited {
-		return 0, nil
+		return 0, nil, nil
 	}
+	var limiting *ArcaBudgetUsage
 	for _, window := range windows {
 		usage, err := queryArcaBudgetUsage(db, reservation.UserID, reservation.RequestID, window, now)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		cost = min(cost, usage.RemainingMicros)
+		if usage.RemainingMicros < cost {
+			cost = usage.RemainingMicros
+			limiting = &usage
+		}
 	}
-	return cost, nil
+	return cost, limiting, nil
 }
 
 func FinishArcaBudget(ctx context.Context, userID int, requestID string, actualQuota *int) error {
@@ -259,7 +278,7 @@ func updateArcaBudgetSettlementInDB(db *gorm.DB, userID int, requestID string, a
 	// before using grants that were eligible at admission.
 	baseCost := min(cost, reservation.CostMicros-reservation.GrantMicros)
 	if cost > reservation.CostMicros && reservation.BaseLimited {
-		availableBase, err := arcaAvailableBaseCost(db, reservation, reservation.BaseWindows, cost, max(reservation.AdmittedAt, time.Now().Unix()))
+		availableBase, _, err := arcaAvailableBaseCost(db, reservation, reservation.BaseWindows, cost, max(reservation.AdmittedAt, time.Now().Unix()))
 		if err != nil {
 			return err
 		}
@@ -268,7 +287,7 @@ func updateArcaBudgetSettlementInDB(db *gorm.DB, userID int, requestID string, a
 	targetGrant := cost - baseCost
 	grantCost := min(reservation.GrantMicros, targetGrant)
 	if targetGrant > reservation.GrantMicros && reservation.BaseLimited && reservation.PublicAlias != "" {
-		uses, err := allocateArcaGrantShortfall(db, reservation, targetGrant, reservation.PublicAlias, true)
+		uses, err := allocateArcaGrantShortfall(db, reservation, targetGrant, reservation.PublicAlias)
 		if err != nil {
 			return err
 		}

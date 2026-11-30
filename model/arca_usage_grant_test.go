@@ -97,6 +97,12 @@ func testArcaUsageGrantLedger(t *testing.T, db *gorm.DB) {
 	require.ErrorIs(t, reserve("expired", 1, "model-a", now.Add(2*time.Hour), nil), ErrArcaBudgetExceeded)
 
 	windows := []ArcaBudgetWindow{{Scope: "total", Period: "week", Start: now.Unix(), LimitMicros: 5}}
+	var denial *ArcaBudgetDenial
+	require.ErrorAs(t, reserve("too-large", 19, "model-a", active, windows), &denial)
+	require.EqualValues(t, 5, denial.Window.RemainingMicros)
+	require.Equal(t, "week", denial.Window.Period)
+	require.EqualValues(t, 10, denial.GrantAvailableMicros)
+	require.EqualValues(t, 19, denial.RequiredMicros)
 	require.NoError(t, reserve("base-and-grant", 9, "model-a", active, windows))
 	balances, err := ListArcaUsageGrants(ctx, userID, active)
 	require.NoError(t, err)

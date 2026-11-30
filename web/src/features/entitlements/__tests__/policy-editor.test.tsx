@@ -34,6 +34,8 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { Entitlements } from '..'
 import type { PolicyRecord } from '../api'
+import { SubscriptionPlans } from '../components/subscription-plans'
+import { blankAllocation } from '../policy'
 
 const initialPolicy: PolicyRecord = {
   version: 7,
@@ -220,4 +222,42 @@ it('creates and duplicates a template, then assigns one plan per user or user gr
     )
   )
   queryClient.clear()
+})
+
+it('shows family names when selecting and editing limits and saves the family ID', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const familyId = 'f-418df28e-1499-45b2-836e-92255ff9fe04'
+  const plan = {
+    name: 'Research',
+    allocation: blankAllocation(),
+    model_access: { mode: 'unrestricted' as const },
+  }
+  const draft = {
+    ...initialPolicy.policy,
+    model_families: { [familyId]: { name: 'Research GPT', models: ['gpt'] } },
+    plans: { research: plan },
+  }
+  const view = render(
+    <SubscriptionPlans draft={draft} aliases={[]} onChange={onChange} />
+  )
+  await user.click(screen.getByRole('combobox', { name: 'Model family' }))
+  await user.click(await screen.findByRole('option', { name: 'Research GPT' }))
+  await user.click(
+    screen.getByRole('button', { name: 'Add model family budget' })
+  )
+  const plans = onChange.mock.lastCall?.[0]
+  expect(plans.research.allocation.families).toEqual({ [familyId]: {} })
+  view.rerender(
+    <SubscriptionPlans
+      draft={{ ...draft, plans }}
+      aliases={[]}
+      onChange={onChange}
+    />
+  )
+  expect(screen.getByText('Research GPT')).toBeVisible()
+  expect(
+    screen.getByRole('button', { name: 'Remove Research GPT' })
+  ).toBeEnabled()
+  expect(screen.queryByText(familyId)).not.toBeInTheDocument()
 })
