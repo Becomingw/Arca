@@ -3718,8 +3718,16 @@ export function ChannelMutateDrawer({
                         options={groupOptions}
                         selected={field.value}
                         onChange={(next) => {
-                          if (!isEditing && next.includes('*') && next.length > 1) {
-                            field.onChange(field.value.includes('*') ? next.filter((group) => group !== '*') : ['*'])
+                          if (
+                            !isEditing &&
+                            next.includes('*') &&
+                            next.length > 1
+                          ) {
+                            field.onChange(
+                              field.value.includes('*')
+                                ? next.filter((group) => group !== '*')
+                                : ['*']
+                            )
                           } else {
                             field.onChange(next)
                           }

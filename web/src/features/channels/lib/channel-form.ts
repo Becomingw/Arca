@@ -924,7 +924,9 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     key: formData.key,
     openai_organization: formData.openai_organization || null,
     models: formData.models,
-    group: formData.group.includes('*') ? undefined : formatGroups(formData.group),
+    group: formData.group.includes('*')
+      ? undefined
+      : formatGroups(formData.group),
     model_mapping: formData.model_mapping || null,
     priority: formData.priority || null,
     weight: formData.weight || null,
