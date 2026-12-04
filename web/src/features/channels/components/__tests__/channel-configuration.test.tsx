@@ -465,9 +465,9 @@ test('selecting a plugin opens a prefilled channel and creates its explicit bind
       key: 'channel-secret',
       models: 'video-a-1',
       base_url: 'https://a.example',
-      group: 'default',
     },
   })
+  expect(JSON.parse(JSON.stringify(payload)).channel).not.toHaveProperty('group')
   expect(
     JSON.parse((payload as { channel: { setting: string } }).channel.setting)
       .task_plugin_key
