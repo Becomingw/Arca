@@ -260,6 +260,20 @@ func (r AdvancedCustomRoute) IsNative() bool {
 	return converter == "" || converter == advancedCustomConverterNone
 }
 
+// The session-authenticated playground relays Chat Completions. Preserve explicit
+// playground routing (including its model restrictions) when configured.
+func (c *AdvancedCustomConfig) channelLookupPath(path string) string {
+	if path == "/pg/chat/completions" {
+		for _, route := range c.Routes {
+			if matchAdvancedCustomIncomingPath(strings.TrimSpace(route.IncomingPath), path) {
+				return path
+			}
+		}
+		return "/v1/chat/completions"
+	}
+	return path
+}
+
 // MatchPath returns the first route whose IncomingPath matches requestPath.
 // Matching mirrors the relay adaptor: exact match, {model} placeholder, and
 // :generateContent <-> :streamGenerateContent equivalence.
@@ -267,6 +281,7 @@ func (c *AdvancedCustomConfig) MatchPath(requestPath string) (AdvancedCustomRout
 	if c == nil {
 		return AdvancedCustomRoute{}, false
 	}
+	requestPath = c.channelLookupPath(requestPath)
 	for _, route := range c.Routes {
 		if matchAdvancedCustomIncomingPath(strings.TrimSpace(route.IncomingPath), requestPath) {
 			return route, true
@@ -282,6 +297,7 @@ func (c *AdvancedCustomConfig) MatchPathForModel(requestPath string, model strin
 		return AdvancedCustomRoute{}, false
 	}
 	model = strings.TrimSpace(model)
+	requestPath = c.channelLookupPath(requestPath)
 	for _, route := range c.Routes {
 		if matchAdvancedCustomIncomingPath(strings.TrimSpace(route.IncomingPath), requestPath) &&
 			matchAdvancedCustomRouteModel(route.Models, model) {

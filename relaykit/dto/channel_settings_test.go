@@ -736,3 +736,22 @@ func TestChannelOtherSettingsValidateToolLossPolicy(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "tool_loss_policy")
 }
+
+func TestAdvancedCustomPlaygroundChatRoute(t *testing.T) {
+	const playground = "/pg/chat/completions"
+	const chat = "/v1/chat/completions"
+	const model = "gpt-6.2-sol"
+	config := &AdvancedCustomConfig{Routes: []AdvancedCustomRoute{{IncomingPath: chat, UpstreamPath: chat, Models: []string{model}}}}
+	require.True(t, config.SupportsPath(playground))
+	route, ok := config.MatchPathForModel(playground, model)
+	require.True(t, ok)
+	require.Equal(t, chat, route.UpstreamPath)
+	require.False(t, config.SupportsPathForModel(playground, "other"))
+	require.False(t, config.SupportsPathForModel("/pg/responses", model))
+	config.Routes = append(config.Routes, AdvancedCustomRoute{IncomingPath: playground, UpstreamPath: "/explicit", Models: []string{"other"}})
+	require.False(t, config.SupportsPathForModel(playground, model))
+	route, ok = config.MatchPathForModel(playground, "other")
+	require.True(t, ok)
+	require.Equal(t, "/explicit", route.UpstreamPath)
+	require.True(t, config.SupportsPathForModel(chat, model))
+}
