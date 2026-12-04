@@ -51,6 +51,7 @@ function AssignmentCard({
   assigned,
   onChange,
   resetKey,
+  onPreview,
   children,
 }: {
   title: string
@@ -60,6 +61,7 @@ function AssignmentCard({
   plans: Record<string, SubscriptionPlan>
   assigned: Record<string, string>
   onChange: (values: Record<string, string>) => void
+  onPreview?: (user: string) => void
   resetKey?: string
   children?: React.ReactNode
 }) {
@@ -122,6 +124,16 @@ function AssignmentCard({
               }}
             />
           </Field>
+          {onPreview && subject && (
+            <Button
+              type='button'
+              variant='outline'
+              className='self-start'
+              onClick={() => onPreview(subject)}
+            >
+              {t('Preview effective entitlements')}
+            </Button>
+          )}
         </FieldGroup>
         {Object.entries(assigned).map(([target, plan]) => {
           const label = subjectsById.get(target) ?? target
@@ -155,10 +167,12 @@ function AssignmentCard({
 export function SubscriptionAssignments({
   draft,
   adminId,
+  onPreview,
   onChange,
 }: {
   draft: EntitlementPolicy
   adminId: number | undefined
+  onPreview: (user: string) => void
   onChange: (key: AssignmentKey, values: Record<string, string>) => void
 }) {
   const { t } = useTranslation()
@@ -194,6 +208,7 @@ export function SubscriptionAssignments({
         assigned={draft.user_subscriptions ?? {}}
         onChange={(values) => onChange('user_subscriptions', values)}
         resetKey={term}
+        onPreview={onPreview}
       >
         <Field>
           <FieldLabel htmlFor={`${id}-search`}>

@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout/components/section-page-layout'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { FieldGroup } from '@/components/ui/field'
@@ -41,21 +42,17 @@ import {
   readEntitlementPolicy,
   writeEntitlementPolicy,
   type EntitlementPolicy,
-  type ModelAccess,
-  type Organization,
   type PolicyRecord,
 } from './api'
 import { EntitlementSnapshot } from './components/entitlement-snapshot'
 import {
-  AllocationFields,
-  ModelAccessFields,
   PolicyListField,
   PolicyMapEditor,
   PolicyTextField,
 } from './components/policy-fields'
 import { SubscriptionAssignments } from './components/subscription-assignments'
 import { SubscriptionPlans } from './components/subscription-plans'
-import { blankAllocation, userIdPattern } from './policy'
+import { userIdPattern } from './policy'
 
 const policyQueryKey = (userId: number | undefined) =>
   ['entitlements', 'policy', userId] as const
@@ -84,12 +81,12 @@ function EntitlementEditor({
   const [version, setVersion] = useState(current.version)
   const [editorRevision, setEditorRevision] = useState(0)
   const [conflict, setConflict] = useState(false)
+  const [tab, setTab] = useState('plans')
   const [previewUser, setPreviewUser] = useState('')
   const [previewKey, setPreviewKey] = useState('')
   const [reloading, setReloading] = useState(false)
   const outdated = conflict || current.version !== version
   const dirty = draft !== baseline
-  const organizationIds = Object.keys(draft.organizations ?? {})
   const validPreview =
     isPositiveId(previewUser) && (previewKey === '' || isPositiveId(previewKey))
 
@@ -100,15 +97,33 @@ function EntitlementEditor({
     setDraft((previous) => ({ ...previous, [key]: value }))
   }
   const preview = useMutation({
-    mutationFn: (config: EntitlementPolicy) =>
+    mutationFn: ({
+      user,
+      key,
+      policy,
+    }: {
+      user: string
+      key: string
+      policy: EntitlementPolicy
+    }) =>
       previewEntitlementPolicy(
-        Number(previewUser),
-        previewKey ? Number(previewKey) : undefined,
-        config
+        Number(user),
+        key ? Number(key) : undefined,
+        policy
       ),
+    onSuccess: (result) => {
+      if (result.version !== version) setConflict(true)
+    },
     onError: (error) =>
       handleServerError(error, t('Failed to preview entitlements')),
   })
+  const currentPreview =
+    !outdated &&
+    preview.variables?.policy === draft &&
+    preview.variables.user === previewUser &&
+    preview.variables.key === previewKey
+      ? preview.data
+      : undefined
   const save = useMutation({
     mutationFn: (policy: EntitlementPolicy) =>
       writeEntitlementPolicy(version, policy),
@@ -158,9 +173,10 @@ function EntitlementEditor({
         </Alert>
       )}
       <div className='flex flex-wrap items-center justify-between gap-3'>
-        <span className='text-muted-foreground text-sm'>
+        <div className='text-muted-foreground flex items-center gap-2 text-sm'>
           {t('Policy version {{version}}', { version })}
-        </span>
+          {dirty && <Badge variant='warning'>{t('Unsaved changes')}</Badge>}
+        </div>
         <div className='flex gap-2'>
           <Button
             type='button'
@@ -184,6 +200,8 @@ function EntitlementEditor({
                   setConflict(false)
                   preview.reset()
                 }
+              } catch (error) {
+                handleServerError(error)
               } finally {
                 setReloading(false)
               }
@@ -206,96 +224,58 @@ function EntitlementEditor({
           </Button>
         </div>
       </div>
-      <PolicyTextField
-        label={t('Budget time zone')}
-        value={draft.timezone}
-        onChange={(value) => setPolicy('timezone', value)}
-        description={t('Use an IANA time zone, for example Asia/Taipei.')}
-      />
-      <Tabs defaultValue='plans'>
-        <div className='overflow-x-auto pb-1'>
-          <TabsList className='min-w-max'>
-            <TabsTrigger value='plans'>{t('Subscription plans')}</TabsTrigger>
-            <TabsTrigger value='assignments'>{t('Assignments')}</TabsTrigger>
-            <TabsTrigger value='families'>{t('Model families')}</TabsTrigger>
-            <TabsTrigger value='preview'>{t('Preview')}</TabsTrigger>
-            <TabsTrigger value='organizations'>
-              {t('Organizations')}
-            </TabsTrigger>
-            <TabsTrigger value='budgets'>{t('Legacy allowances')}</TabsTrigger>
-            <TabsTrigger value='models'>
-              {t('Legacy user model access')}
-            </TabsTrigger>
-          </TabsList>
-        </div>
-        <TabsContent value='plans' key={`plans-${editorRevision}`}>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className='grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto sm:flex sm:w-fit'>
+          <TabsTrigger value='plans'>{t('Subscription plans')}</TabsTrigger>
+          <TabsTrigger value='assignments'>{t('Assignments')}</TabsTrigger>
+          <TabsTrigger value='families'>{t('Model families')}</TabsTrigger>
+          <TabsTrigger value='preview'>
+            {t('Preview effective entitlements')}
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value='plans' keepMounted key={`plans-${editorRevision}`}>
           <SubscriptionPlans
             draft={draft}
             aliases={aliases}
             onChange={(plans) => setPolicy('plans', plans)}
           />
+          <details className='mt-4 rounded-lg border'>
+            <summary className='cursor-pointer px-4 py-2 text-sm font-medium'>
+              {t('Time zone for all plans')} · {draft.timezone}
+            </summary>
+            <div className='max-w-md px-4 pb-4'>
+              <PolicyTextField
+                label={t('Budget time zone')}
+                value={draft.timezone}
+                onChange={(value) => setPolicy('timezone', value)}
+                description={t(
+                  'Use an IANA time zone, for example Asia/Taipei.'
+                )}
+              />
+            </div>
+          </details>
         </TabsContent>
         <TabsContent value='assignments' key={`assignments-${editorRevision}`}>
           <SubscriptionAssignments
             draft={draft}
             adminId={userId}
             onChange={setPolicy}
+            onPreview={(user) => {
+              setPreviewUser(user)
+              setPreviewKey('')
+              setTab('preview')
+              if (!outdated && !reloading && !save.isPending) {
+                preview.mutate({ user, key: '', policy: draft })
+              }
+            }}
           />
-        </TabsContent>
-        <TabsContent
-          value='organizations'
-          key={`organization-${editorRevision}`}
-        >
-          <PolicyMapEditor<Organization>
-            label={t('Add organization')}
-            idLabel={t('Organization ID')}
-            values={draft.organizations}
-            create={(id) => ({
-              name: id,
-              members: [],
-              model_access: { mode: 'inherit' },
-            })}
-            onChange={(value) => setPolicy('organizations', value)}
-            mayRemove={(id) =>
-              !draft.groups || !Object.hasOwn(draft.groups, id)
-            }
-          >
-            {(organization, update) => (
-              <FieldGroup>
-                <PolicyTextField
-                  label={t('Organization name')}
-                  value={organization.name}
-                  onChange={(name) => update({ ...organization, name })}
-                />
-                <PolicyListField
-                  label={t('Member user IDs')}
-                  entries={organization.members}
-                  onChange={(ids) =>
-                    update({
-                      ...organization,
-                      members: ids.map((id) =>
-                        isPositiveId(id) ? Number(id) : 0
-                      ),
-                    })
-                  }
-                  numeric
-                />
-                <ModelAccessFields
-                  value={organization.model_access}
-                  onChange={(model_access) =>
-                    update({ ...organization, model_access })
-                  }
-                  aliases={aliases}
-                />
-              </FieldGroup>
-            )}
-          </PolicyMapEditor>
         </TabsContent>
         <TabsContent value='families' key={`family-${editorRevision}`}>
           <PolicyMapEditor
             label={t('Add model family')}
             idLabel={t('Model family ID')}
             values={draft.model_families}
+            displayName={(id) => draft.model_families?.[id]?.name || id}
             create={(id) => ({ name: id, models: [] })}
             onChange={(value) => setPolicy('model_families', value)}
             mayRemove={(id) => !familyUsed(id)}
@@ -314,115 +294,6 @@ function EntitlementEditor({
                   choices={aliases}
                 />
               </FieldGroup>
-            )}
-          </PolicyMapEditor>
-        </TabsContent>
-        <TabsContent value='budgets' key={`budget-${editorRevision}`}>
-          <div className='flex flex-col gap-5'>
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('Default budget')}</CardTitle>
-              </CardHeader>
-              <CardContent className='flex flex-col gap-4'>
-                {draft.default ? (
-                  <>
-                    <AllocationFields
-                      value={draft.default}
-                      onChange={(value) => setPolicy('default', value)}
-                      families={draft.model_families}
-                      aliases={aliases}
-                    />
-                    <Button
-                      type='button'
-                      variant='outline'
-                      className='self-start'
-                      onClick={() => setPolicy('default', undefined)}
-                    >
-                      {t('Remove default budget')}
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type='button'
-                    variant='outline'
-                    className='self-start'
-                    onClick={() => setPolicy('default', blankAllocation())}
-                  >
-                    {t('Add default budget')}
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('Organization budgets')}</CardTitle>
-              </CardHeader>
-              <CardContent className='flex flex-col gap-3'>
-                {organizationIds.length > 0 && (
-                  <p className='text-muted-foreground text-sm'>
-                    {t('Organization IDs')}: {organizationIds.join(', ')}
-                  </p>
-                )}
-                <PolicyMapEditor
-                  label={t('Add organization budget')}
-                  idLabel={t('Organization ID')}
-                  values={draft.groups}
-                  create={blankAllocation}
-                  onChange={(value) => setPolicy('groups', value)}
-                  validKey={(id) => organizationIds.includes(id)}
-                >
-                  {(allocation, update) => (
-                    <AllocationFields
-                      value={allocation}
-                      onChange={update}
-                      families={draft.model_families}
-                      aliases={aliases}
-                    />
-                  )}
-                </PolicyMapEditor>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>{t('User budgets')}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <PolicyMapEditor
-                  label={t('Add user budget')}
-                  idLabel={t('User ID')}
-                  values={draft.users}
-                  create={blankAllocation}
-                  onChange={(value) => setPolicy('users', value)}
-                  validKey={isPositiveId}
-                >
-                  {(allocation, update) => (
-                    <AllocationFields
-                      value={allocation}
-                      onChange={update}
-                      families={draft.model_families}
-                      aliases={aliases}
-                    />
-                  )}
-                </PolicyMapEditor>
-              </CardContent>
-            </Card>
-          </div>
-        </TabsContent>
-        <TabsContent value='models' key={`models-${editorRevision}`}>
-          <PolicyMapEditor<ModelAccess>
-            label={t('Add user model access')}
-            idLabel={t('User ID')}
-            values={draft.user_model_access}
-            create={() => ({ mode: 'inherit' })}
-            onChange={(value) => setPolicy('user_model_access', value)}
-            validKey={isPositiveId}
-          >
-            {(modelAccess, update) => (
-              <ModelAccessFields
-                value={modelAccess}
-                onChange={update}
-                aliases={aliases}
-              />
             )}
           </PolicyMapEditor>
         </TabsContent>
@@ -453,30 +324,40 @@ function EntitlementEditor({
                   type='button'
                   className='self-start'
                   disabled={
-                    !validPreview || preview.isPending || save.isPending
+                    !validPreview ||
+                    outdated ||
+                    reloading ||
+                    preview.isPending ||
+                    save.isPending
                   }
-                  onClick={() => preview.mutate(draft)}
+                  onClick={() =>
+                    preview.mutate({
+                      user: previewUser,
+                      key: previewKey,
+                      policy: draft,
+                    })
+                  }
                 >
                   {t('Preview')}
                 </Button>
               </FieldGroup>
-              {preview.data && (
+              {currentPreview && (
                 <div className='grid gap-4 lg:grid-cols-2'>
                   <Card>
                     <CardHeader>
                       <CardTitle>{t('Saved policy')}</CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <EntitlementSnapshot value={preview.data.saved} />
+                      <EntitlementSnapshot value={currentPreview.saved} />
                     </CardContent>
                   </Card>
-                  {preview.data.proposed && (
+                  {dirty && currentPreview.proposed && (
                     <Card>
                       <CardHeader>
                         <CardTitle>{t('Proposed policy')}</CardTitle>
                       </CardHeader>
                       <CardContent>
-                        <EntitlementSnapshot value={preview.data.proposed} />
+                        <EntitlementSnapshot value={currentPreview.proposed} />
                       </CardContent>
                     </Card>
                   )}
@@ -520,7 +401,9 @@ export function Entitlements() {
           <EntitlementEditor
             key={userId}
             current={policy.data}
-            reload={async () => (await policy.refetch()).data}
+            reload={async () =>
+              (await policy.refetch({ throwOnError: true })).data
+            }
           />
         )}
       </SectionPageLayout.Content>

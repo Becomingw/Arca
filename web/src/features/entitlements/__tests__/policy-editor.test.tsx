@@ -75,18 +75,10 @@ it('submits a structured policy by expected version and keeps its draft on a con
     </QueryClientProvider>
   )
 
-  await user.click(await screen.findByRole('tab', { name: 'Organizations' }))
-  fireEvent.change(await screen.findByLabelText('Organization ID'), {
-    target: { value: 'support' },
-  })
-  await user.click(screen.getByRole('button', { name: 'Add organization' }))
-  fireEvent.change(screen.getByLabelText('Organization name'), {
-    target: { value: 'Support' },
-  })
-  fireEvent.change(screen.getByLabelText('Member user IDs'), {
-    target: { value: '5, 13' },
-  })
-  await user.click(screen.getByRole('tab', { name: 'Model families' }))
+  await user.click(await screen.findByRole('tab', { name: 'Model families' }))
+  expect(screen.queryByText('Legacy allowances')).not.toBeInTheDocument()
+  expect(screen.queryByText('Legacy user model access')).not.toBeInTheDocument()
+  expect(screen.queryByText('Add organization')).not.toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('Model family ID'), {
     target: { value: 'fast' },
   })
@@ -97,11 +89,6 @@ it('submits a structured policy by expected version and keeps its draft on a con
   fireEvent.change(screen.getByLabelText('Models'), {
     target: { value: 'model-a' },
   })
-  await user.click(screen.getByRole('tab', { name: 'Legacy allowances' }))
-  await user.click(screen.getByRole('button', { name: 'Add default budget' }))
-  fireEvent.change(screen.getByLabelText('Weekly allowance'), {
-    target: { value: '12.50' },
-  })
   await user.click(screen.getByRole('button', { name: 'Save policy' }))
 
   await waitFor(() =>
@@ -110,17 +97,10 @@ it('submits a structured policy by expected version and keeps its draft on a con
       {
         expected_version: 7,
         policy: expect.objectContaining({
-          organizations: {
-            support: {
-              name: 'Support',
-              members: [5, 13],
-              model_access: { mode: 'inherit' },
-            },
-          },
+          organizations: null,
           model_families: {
             fast: { name: 'Fast models', models: ['model-a'] },
           },
-          default: expect.objectContaining({ weekly_budget_usd: 12.5 }),
         }),
       },
       expect.objectContaining({ singleUseAuthorization: true })
@@ -129,7 +109,7 @@ it('submits a structured policy by expected version and keeps its draft on a con
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Your draft is still here'
   )
-  expect(screen.getByLabelText('Weekly allowance')).toHaveValue(12.5)
+  expect(screen.getByLabelText('Model family name')).toHaveValue('Fast models')
   expect(screen.getByRole('button', { name: 'Save policy' })).toBeDisabled()
   queryClient.clear()
 })
@@ -154,6 +134,16 @@ it('creates and duplicates a template, then assigns one plan per user or user gr
       }
     }
     return { data: { success: true, data: initialPolicy } }
+  })
+  const post = vi.spyOn(api, 'post').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        version: 7,
+        saved: { enabled: false },
+        proposed: { enabled: false },
+      },
+    },
   })
   const put = vi
     .spyOn(api, 'put')
@@ -203,6 +193,30 @@ it('creates and duplicates a template, then assigns one plan per user or user gr
     groups.getByRole('combobox', { name: 'Assigned subscription' }),
     'Research'
   )
+  await user.click(
+    direct.getByRole('button', { name: 'Preview effective entitlements' })
+  )
+  expect(await screen.findByText('Proposed policy')).toBeVisible()
+  expect(screen.getByLabelText('User ID')).toHaveValue('13')
+  expect(post).toHaveBeenCalledWith(
+    '/api/arca/admin/entitlements/preview',
+    expect.objectContaining({
+      user_id: 13,
+      config: expect.objectContaining({
+        user_subscriptions: { '13': 'plan-2' },
+      }),
+    }),
+    expect.anything()
+  )
+  await user.click(screen.getByRole('tab', { name: 'Subscription plans' }))
+  expect(screen.getByLabelText('Plan name')).toHaveValue('Research (copy)')
+  fireEvent.change(screen.getByLabelText('Description'), {
+    target: { value: 'Updated' },
+  })
+  await user.click(
+    screen.getByRole('tab', { name: 'Preview effective entitlements' })
+  )
+  expect(screen.queryByText('Proposed policy')).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Save policy' }))
   await waitFor(() =>
     expect(put).toHaveBeenCalledWith(
@@ -241,6 +255,7 @@ it('shows family names when selecting and editing limits and saves the family ID
   const view = render(
     <SubscriptionPlans draft={draft} aliases={[]} onChange={onChange} />
   )
+  await user.click(screen.getByText('Model and family limits'))
   await user.click(screen.getByRole('combobox', { name: 'Model family' }))
   await user.click(await screen.findByRole('option', { name: 'Research GPT' }))
   await user.click(

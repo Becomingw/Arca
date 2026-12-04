@@ -424,30 +424,49 @@ export function AllocationFields({
             value={value}
             onChange={(next) => onChange({ ...value, ...next })}
           />
-          <PolicyMapEditor
-            label={t('Add model budget')}
-            idLabel={t('Model alias')}
-            values={value.models}
-            create={() => ({})}
-            onChange={(models) => onChange({ ...value, models })}
-            validKey={(key) => key.length <= 128}
-            options={aliases}
-            allowCustomKey
+          <details
+            className='rounded-lg border'
+            open={
+              Boolean(
+                Object.keys(value.models ?? {}).length ||
+                Object.keys(value.families ?? {}).length
+              ) || undefined
+            }
           >
-            {(pool, update) => <BudgetPeriods value={pool} onChange={update} />}
-          </PolicyMapEditor>
-          <PolicyMapEditor
-            label={t('Add model family budget')}
-            idLabel={t('Model family')}
-            values={value.families}
-            create={() => ({})}
-            onChange={(next) => onChange({ ...value, families: next })}
-            validKey={(key) => Object.hasOwn(families ?? {}, key)}
-            options={Object.keys(families ?? {})}
-            displayName={(key) => families?.[key]?.name || t('Unknown')}
-          >
-            {(pool, update) => <BudgetPeriods value={pool} onChange={update} />}
-          </PolicyMapEditor>
+            <summary className='cursor-pointer px-3 py-2 text-sm font-medium'>
+              {t('Model and family limits')}
+            </summary>
+            <div className='flex flex-col gap-4 border-t p-3'>
+              <PolicyMapEditor
+                label={t('Add model budget')}
+                idLabel={t('Model alias')}
+                values={value.models}
+                create={() => ({})}
+                onChange={(models) => onChange({ ...value, models })}
+                validKey={(key) => key.length <= 128}
+                options={aliases}
+                allowCustomKey
+              >
+                {(pool, update) => (
+                  <BudgetPeriods value={pool} onChange={update} />
+                )}
+              </PolicyMapEditor>
+              <PolicyMapEditor
+                label={t('Add model family budget')}
+                idLabel={t('Model family')}
+                values={value.families}
+                create={() => ({})}
+                onChange={(next) => onChange({ ...value, families: next })}
+                validKey={(key) => Object.hasOwn(families ?? {}, key)}
+                options={Object.keys(families ?? {})}
+                displayName={(key) => families?.[key]?.name || t('Unknown')}
+              >
+                {(pool, update) => (
+                  <BudgetPeriods value={pool} onChange={update} />
+                )}
+              </PolicyMapEditor>
+            </div>
+          </details>
         </>
       )}
     </FieldGroup>

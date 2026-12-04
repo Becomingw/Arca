@@ -95,14 +95,18 @@ export function SubscriptionPlans({
     value,
     label: t(option.label),
   }))
-  const assignedCount = planId
+  const userCount = planId
     ? Object.values(draft.user_subscriptions ?? {}).filter(
-        (target) => target === planId
-      ).length +
-      Object.values(draft.group_subscriptions ?? {}).filter(
         (target) => target === planId
       ).length
     : 0
+  const groupCount = planId
+    ? Object.values(draft.group_subscriptions ?? {}).filter(
+        (target) => target === planId
+      ).length
+    : 0
+
+  const assignedCount = userCount + groupCount
 
   const create = (source?: SubscriptionPlan) => {
     const nextId = newPlanID(plans)
@@ -129,34 +133,8 @@ export function SubscriptionPlans({
       <Card>
         <CardHeader>
           <CardTitle>{t('Subscription plans')}</CardTitle>
-          <CardDescription>
-            {t('Start with a template and adjust it before assigning it.')}
-          </CardDescription>
         </CardHeader>
         <CardContent className='flex flex-col gap-4'>
-          <Field>
-            <FieldLabel htmlFor={`${id}-preset`}>
-              {t('Plan template')}
-            </FieldLabel>
-            <Combobox
-              id={`${id}-preset`}
-              options={presetOptions}
-              value={preset}
-              onValueChange={(value: string | null) => {
-                if (value && Object.hasOwn(presets, value)) {
-                  setPreset(value as Preset)
-                }
-              }}
-            />
-          </Field>
-          <Button
-            type='button'
-            onClick={() => create()}
-            disabled={planIds.length >= 128}
-          >
-            <Plus data-icon='inline-start' />
-            {t('Use template')}
-          </Button>
           {planIds.length > 0 && (
             <Field>
               <FieldLabel htmlFor={`${id}-plan`}>{t('Edit plan')}</FieldLabel>
@@ -171,6 +149,40 @@ export function SubscriptionPlans({
               />
             </Field>
           )}
+          <details
+            key={planIds.length === 0 ? 'empty' : 'populated'}
+            open={planIds.length === 0 || undefined}
+            className='rounded-lg border'
+          >
+            <summary className='cursor-pointer px-3 py-2 text-sm font-medium'>
+              {t('Create from template')}
+            </summary>
+            <div className='flex flex-col gap-3 border-t p-3'>
+              <Field>
+                <FieldLabel htmlFor={`${id}-preset`}>
+                  {t('Plan template')}
+                </FieldLabel>
+                <Combobox
+                  id={`${id}-preset`}
+                  options={presetOptions}
+                  value={preset}
+                  onValueChange={(value: string | null) => {
+                    if (value && Object.hasOwn(presets, value)) {
+                      setPreset(value as Preset)
+                    }
+                  }}
+                />
+              </Field>
+              <Button
+                type='button'
+                onClick={() => create()}
+                disabled={planIds.length >= 128}
+              >
+                <Plus data-icon='inline-start' />
+                {t('Use template')}
+              </Button>
+            </div>
+          </details>
         </CardContent>
       </Card>
       {plan && planId && (
@@ -180,7 +192,8 @@ export function SubscriptionPlans({
               {plan.name || t('Edit plan')}
             </CardTitle>
             <CardDescription>
-              {t('Assignments: {{count}}', { count: assignedCount })}
+              {t('User subscriptions')} · {userCount}　
+              {t('Group subscriptions')} · {groupCount}
             </CardDescription>
           </CardHeader>
           <CardContent className='flex flex-col gap-4'>
