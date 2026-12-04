@@ -802,11 +802,12 @@ export function ChannelMutateDrawer({
   const groupOptions = useMemo(() => {
     if (!groupsData?.data) return []
     const allGroups = new Set([...groupsData.data, ...(currentGroups || [])])
+    if (!isEditing) allGroups.add('*')
     return [...allGroups].map((group) => ({
       value: group,
-      label: group,
+      label: group === '*' ? t('All Groups') : group,
     }))
-  }, [groupsData, currentGroups])
+  }, [groupsData, currentGroups, isEditing, t])
 
   // Parse current models as array
   const currentModelsArray = useMemo(
@@ -3716,7 +3717,13 @@ export function ChannelMutateDrawer({
                       <MultiSelect
                         options={groupOptions}
                         selected={field.value}
-                        onChange={field.onChange}
+                        onChange={(next) => {
+                          if (!isEditing && next.includes('*') && next.length > 1) {
+                            field.onChange(field.value.includes('*') ? next.filter((group) => group !== '*') : ['*'])
+                          } else {
+                            field.onChange(next)
+                          }
+                        }}
                         placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
                       />
                     )}

@@ -257,4 +257,16 @@ describe('New API channel task plugin extensions', () => {
       'task_extend_plugin_keys'
     )
   })
+  it('defaults new channels to all groups while preserving explicit subsets', () => {
+    const defaults = newAPIForm('https://gateway.example')
+    expect(CHANNEL_FORM_DEFAULT_VALUES.group).toEqual(['*'])
+    const all = transformFormDataToCreatePayload(channelFormSchema.parse({
+      ...defaults, group: CHANNEL_FORM_DEFAULT_VALUES.group,
+    }))
+    expect(all.channel.group).toBeUndefined()
+    const restricted = transformFormDataToCreatePayload(channelFormSchema.parse({
+      ...defaults, group: ['team'],
+    }))
+    expect(restricted.channel.group).toBe('team')
+  })
 })

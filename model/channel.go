@@ -517,6 +517,30 @@ func BatchInsertChannels(channels []Channel) error {
 		}
 	}()
 
+	var allGroups string
+	for i := range channels {
+		if channels[i].Group != "" {
+			continue
+		}
+		if allGroups == "" {
+			option, err := channelGroupOption(tx)
+			if err != nil {
+				tx.Rollback()
+				return err
+			}
+			names, err := channelGroupNames(option.Value)
+			if err != nil {
+				tx.Rollback()
+				return err
+			}
+			allGroups, err = sharedChannelGroups(names)
+			if err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
+		channels[i].Group = allGroups
+	}
 	// Keep each chunk backed by channels so generated IDs reach the caller.
 	for chunk := range slices.Chunk(channels, 50) {
 		if err := tx.Create(&chunk).Error; err != nil {
